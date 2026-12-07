@@ -370,6 +370,10 @@ void loop()
         {
             uartBuffer[uartIndex] = '\0';
 
+            Serial.print("UART RX: [");
+            Serial.print(uartBuffer);
+            Serial.println("]");
+
             processCommand(String(uartBuffer));
 
             uartIndex = 0;
