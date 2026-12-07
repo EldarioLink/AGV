@@ -249,6 +249,8 @@ void processCommand(String command)
 // =====================================================
 // SETUP
 // =====================================================
+char uartBuffer[64];
+int uartIndex = 0;
 
 void setup()
 {
@@ -348,12 +350,41 @@ void loop()
     // RECEIVE UART COMMAND
     // ===================================================
 
-    if (Serial1.available())
-    {
-        String command =
-            Serial1.readStringUntil('\n');
+    // if (Serial1.available())
+    // {
+    //     String command =
+    //         Serial1.readStringUntil('\n');
 
-        processCommand(command);
+    //     processCommand(command);
+    // }
+
+    // ===================================================
+    // RECEIVE UART COMMAND (NON-BLOCKING)
+    // ===================================================
+
+    while (Serial1.available())
+    {
+        char c = Serial1.read();
+
+        if (c == '\n')
+        {
+            uartBuffer[uartIndex] = '\0';
+
+            processCommand(String(uartBuffer));
+
+            uartIndex = 0;
+        }
+        else if (c != '\r')
+        {
+            if (uartIndex < sizeof(uartBuffer) - 1)
+            {
+                uartBuffer[uartIndex++] = c;
+            }
+            else
+            {
+                uartIndex = 0;
+            }
+        }
     }
 
     // ===================================================
