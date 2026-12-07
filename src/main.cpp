@@ -38,7 +38,9 @@ const float WHEEL_CIRCUMFERENCE = PI * WHEEL_DIAMETER;
 // PWM
 // =====================================================
 
-const int MIN_PWM = 90;
+// const int MIN_PWM = 90;
+const int MIN_PWM_LEFT = 90;
+const int MIN_PWM_RIGHT = 80;
 const int MAX_PWM = 255;
 
 // =====================================================
@@ -531,8 +533,8 @@ void loop()
             if (leftPWM > MAX_PWM)
                 leftPWM = MAX_PWM;
 
-            if (leftPWM < MIN_PWM)
-                leftPWM = MIN_PWM;
+            if (leftPWM < MIN_PWM_LEFT)
+                leftPWM = MIN_PWM_LEFT;
 
             setLeftMotor(leftPWM);
 
@@ -566,8 +568,8 @@ void loop()
             if (leftPWM > MAX_PWM)
                 leftPWM = MAX_PWM;
 
-            if (leftPWM < MIN_PWM)
-                leftPWM = MIN_PWM;
+            if (leftPWM < MIN_PWM_LEFT)
+                leftPWM = MIN_PWM_LEFT;
 
             setLeftMotor(-leftPWM);
         }
@@ -610,8 +612,8 @@ void loop()
             if (rightPWM > MAX_PWM)
                 rightPWM = MAX_PWM;
 
-            if (rightPWM < MIN_PWM)
-                rightPWM = MIN_PWM;
+            if (rightPWM < MIN_PWM_RIGHT)
+                rightPWM = MIN_PWM_RIGHT;
 
             setRightMotor(rightPWM);
 
@@ -642,8 +644,8 @@ void loop()
             if (rightPWM > MAX_PWM)
                 rightPWM = MAX_PWM;
 
-            if (rightPWM < MIN_PWM)
-                rightPWM = MIN_PWM;
+            if (rightPWM < MIN_PWM_RIGHT)
+                rightPWM = MIN_PWM_RIGHT;
 
             setRightMotor(-rightPWM);
         }
