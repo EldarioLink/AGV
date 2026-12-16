@@ -53,6 +53,13 @@ const float MAX_SPEED = 0.25;
 const float SPEED_STEP = 0.01;
 
 // =====================================================
+// WHEEL CALIBRATION
+// =====================================================
+
+float LEFT_SPEED_TRIM = 1.00;
+float RIGHT_SPEED_TRIM = 1.00;
+
+// =====================================================
 // TARGET SPEED
 // =====================================================
 
@@ -218,11 +225,11 @@ void processCommand(String command)
                 targetLeftSpeed = leftSpeed;
                 targetRightSpeed = rightSpeed;
 
-                integralLeft = 0.0;
-                integralRight = 0.0;
+                // integralLeft = 0.0;
+                // integralRight = 0.0;
 
-                previousErrorLeft = 0.0;
-                previousErrorRight = 0.0;
+                // previousErrorLeft = 0.0;
+                // previousErrorRight = 0.0;
 
                 Serial1.print("OK VEL ");
                 Serial1.print(targetLeftSpeed, 3);
@@ -340,6 +347,12 @@ void setup()
 
     Serial.println();
     Serial.println("Waiting for VEL command...");
+
+    for (int i = 0; i < 5; i++)
+    {
+        Serial1.println("TEL_TEST");
+        delay(500);
+    }
 }
 
 // =====================================================
@@ -504,13 +517,23 @@ void loop()
             WHEEL_CIRCUMFERENCE;
 
         // =================================================
+        // CALIBRATED TARGET SPEED
+        // =================================================
+
+        float leftTarget =
+            currentLeftSpeed * LEFT_SPEED_TRIM;
+
+        float rightTarget =
+            currentRightSpeed * RIGHT_SPEED_TRIM;
+
+        // =================================================
         // LEFT PID
         // =================================================
 
         if (currentLeftSpeed > 0.0)
         {
             float error =
-                currentLeftSpeed - actualLeftSpeed;
+                leftTarget - actualLeftSpeed;
 
             integralLeft += error * dt;
 
@@ -546,7 +569,7 @@ void loop()
             // для движения назад
 
             float desiredSpeed =
-                -currentLeftSpeed;
+                -leftTarget;
 
             float error =
                 desiredSpeed - actualLeftSpeed;
@@ -589,7 +612,7 @@ void loop()
         if (currentRightSpeed > 0.0)
         {
             float error =
-                currentRightSpeed - actualRightSpeed;
+                rightTarget - actualRightSpeed;
 
             integralRight += error * dt;
 
@@ -622,7 +645,7 @@ void loop()
         else if (currentRightSpeed < 0.0)
         {
             float desiredSpeed =
-                -currentRightSpeed;
+                -rightTarget;
 
             float error =
                 desiredSpeed - actualRightSpeed;
@@ -687,6 +710,35 @@ void loop()
 
         Serial.print(" | R PWM: ");
         Serial.println(rightPWM);
+
+        // =================================================
+        // TELEMETRY TO ORANGE PI
+        // =================================================
+
+        Serial1.print("TEL,");
+
+        Serial1.print(currentLeftSpeed, 3);
+        Serial1.print(",");
+
+        Serial1.print(actualLeftSpeed, 3);
+        Serial1.print(",");
+
+        Serial1.print(leftPWM);
+        Serial1.print(",");
+
+        Serial1.print(leftPulseDelta);
+        Serial1.print(",");
+
+        Serial1.print(currentRightSpeed, 3);
+        Serial1.print(",");
+
+        Serial1.print(actualRightSpeed, 3);
+        Serial1.print(",");
+
+        Serial1.print(rightPWM);
+        Serial1.print(",");
+
+        Serial1.println(rightPulseDelta);
 
         // -------------------------------------------------
         // UPDATE
