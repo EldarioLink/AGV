@@ -39,9 +39,24 @@ const float WHEEL_CIRCUMFERENCE = PI * WHEEL_DIAMETER;
 // =====================================================
 
 // const int MIN_PWM = 90;
-const int MIN_PWM_LEFT = 90;
-const int MIN_PWM_RIGHT = 80;
+// const int MIN_PWM_LEFT = 90;
+// const int MIN_PWM_RIGHT = 80;
+// const int MAX_PWM = 255;
+
+// =====================================================
+// PWM BASE
+// =====================================================
+
+const float BASE_PWM_LEFT = 90.0;
+const float BASE_PWM_RIGHT = 80.0;
+
 const int MAX_PWM = 255;
+
+// Ограничение PID-коррекции
+const float PID_CORRECTION_LIMIT = 50.0;
+
+// Ограничение интегральной составляющей
+const float INTEGRAL_LIMIT = 0.2;
 
 // =====================================================
 // SPEED
@@ -101,17 +116,55 @@ float integralRight = 0.0;
 float previousErrorRight = 0.0;
 
 // =====================================================
+// ENCODER NOISE FILTER
+// =====================================================
+
+const uint32_t ENCODER_MIN_INTERVAL_US = 2000;
+
+volatile uint32_t lastRightEncoderMicros = 0;
+volatile uint32_t lastLeftEncoderMicros = 0;
+
+// =====================================================
+// ENCODER TIMING
+// =====================================================
+
+uint32_t rightPulseAge = 0;
+uint32_t leftPulseAge = 0;
+
+volatile uint32_t leftLastInterval = 0;
+volatile uint32_t rightLastInterval = 0;
+// =====================================================
 // ENCODER INTERRUPTS
 // =====================================================
 
-void rightEncoderISR()
-{
-    rightEncoderPulses++;
-}
-
 void leftEncoderISR()
 {
-    leftEncoderPulses++;
+    uint32_t now = micros();
+    uint32_t interval = now - lastLeftEncoderMicros;
+
+    if (interval >= ENCODER_MIN_INTERVAL_US)
+    {
+        if (lastLeftEncoderMicros != 0)
+            leftLastInterval = interval;
+
+        leftEncoderPulses++;
+        lastLeftEncoderMicros = now;
+    }
+}
+
+void rightEncoderISR()
+{
+    uint32_t now = micros();
+    uint32_t interval = now - lastRightEncoderMicros;
+
+    if (interval >= ENCODER_MIN_INTERVAL_US)
+    {
+        if (lastRightEncoderMicros != 0)
+            rightLastInterval = interval;
+
+        rightEncoderPulses++;
+        lastRightEncoderMicros = now;
+    }
 }
 
 // =====================================================
@@ -347,12 +400,6 @@ void setup()
 
     Serial.println();
     Serial.println("Waiting for VEL command...");
-
-    for (int i = 0; i < 5; i++)
-    {
-        Serial1.println("TEL_TEST");
-        delay(500);
-    }
 }
 
 // =====================================================
@@ -361,21 +408,6 @@ void setup()
 
 void loop()
 {
-    // ===================================================
-    // RECEIVE UART COMMAND
-    // ===================================================
-
-    // if (Serial1.available())
-    // {
-    //     String command =
-    //         Serial1.readStringUntil('\n');
-
-    //     processCommand(command);
-    // }
-
-    // ===================================================
-    // RECEIVE UART COMMAND (NON-BLOCKING)
-    // ===================================================
 
     while (Serial1.available())
     {
@@ -470,13 +502,16 @@ void loop()
         // READ ENCODERS
         // -------------------------------------------------
 
+        uint32_t currentLeftInterval;
+        uint32_t currentRightInterval;
+
         noInterrupts();
 
-        unsigned long currentLeftPulses =
-            leftEncoderPulses;
+        unsigned long currentLeftPulses = leftEncoderPulses;
+        unsigned long currentRightPulses = rightEncoderPulses;
 
-        unsigned long currentRightPulses =
-            rightEncoderPulses;
+        currentLeftInterval = leftLastInterval;
+        currentRightInterval = rightLastInterval;
 
         interrupts();
 
@@ -530,71 +565,75 @@ void loop()
         // LEFT PID
         // =================================================
 
-        if (currentLeftSpeed > 0.0)
+        if (currentLeftSpeed != 0.0)
         {
-            float error =
-                leftTarget - actualLeftSpeed;
+            float desiredSpeed = fabs(leftTarget);
 
-            integralLeft += error * dt;
+            float error = desiredSpeed - actualLeftSpeed;
 
-            if (integralLeft > 1.0)
-                integralLeft = 1.0;
+            float candidateIntegral =
+                integralLeft + error * dt;
 
-            if (integralLeft < -1.0)
-                integralLeft = -1.0;
+            if (candidateIntegral > INTEGRAL_LIMIT)
+                candidateIntegral = INTEGRAL_LIMIT;
+
+            if (candidateIntegral < -INTEGRAL_LIMIT)
+                candidateIntegral = -INTEGRAL_LIMIT;
 
             float derivative =
                 (error - previousErrorLeft) / dt;
 
-            float output =
+            float rawOutput =
+                KpLeft * error +
+                KiLeft * candidateIntegral +
+                KdLeft * derivative;
+
+            // Ограничиваем PID-коррекцию
+            float correction = rawOutput;
+
+            if (correction > PID_CORRECTION_LIMIT)
+                correction = PID_CORRECTION_LIMIT;
+
+            if (correction < -PID_CORRECTION_LIMIT)
+                correction = -PID_CORRECTION_LIMIT;
+
+            // Anti-windup
+            if (
+                rawOutput == correction ||
+                (rawOutput > PID_CORRECTION_LIMIT && error < 0) ||
+                (rawOutput < -PID_CORRECTION_LIMIT && error > 0))
+            {
+                integralLeft = candidateIntegral;
+            }
+
+            // Пересчитываем коррекцию с актуальным интегралом
+            correction =
                 KpLeft * error +
                 KiLeft * integralLeft +
                 KdLeft * derivative;
 
-            leftPWM += (int)output;
+            if (correction > PID_CORRECTION_LIMIT)
+                correction = PID_CORRECTION_LIMIT;
+
+            if (correction < -PID_CORRECTION_LIMIT)
+                correction = -PID_CORRECTION_LIMIT;
+
+            // Базовый PWM + коррекция PID
+            leftPWM = (int)(BASE_PWM_LEFT + correction);
 
             if (leftPWM > MAX_PWM)
                 leftPWM = MAX_PWM;
 
-            if (leftPWM < MIN_PWM_LEFT)
-                leftPWM = MIN_PWM_LEFT;
+            if (leftPWM < 0)
+                leftPWM = 0;
 
-            setLeftMotor(leftPWM);
+            // Направление движения
+            if (currentLeftSpeed > 0)
+                setLeftMotor(leftPWM);
+            else
+                setLeftMotor(-leftPWM);
 
             previousErrorLeft = error;
-        }
-        else if (currentLeftSpeed < 0.0)
-        {
-            // Пока используем такую же PID-логику
-            // для движения назад
-
-            float desiredSpeed =
-                -leftTarget;
-
-            float error =
-                desiredSpeed - actualLeftSpeed;
-
-            integralLeft += error * dt;
-
-            if (integralLeft > 1.0)
-                integralLeft = 1.0;
-
-            if (integralLeft < -1.0)
-                integralLeft = -1.0;
-
-            float output =
-                KpLeft * error +
-                KiLeft * integralLeft;
-
-            leftPWM += (int)output;
-
-            if (leftPWM > MAX_PWM)
-                leftPWM = MAX_PWM;
-
-            if (leftPWM < MIN_PWM_LEFT)
-                leftPWM = MIN_PWM_LEFT;
-
-            setLeftMotor(-leftPWM);
         }
         else
         {
@@ -609,68 +648,75 @@ void loop()
         // RIGHT PID
         // =================================================
 
-        if (currentRightSpeed > 0.0)
+        if (currentRightSpeed != 0.0)
         {
-            float error =
-                rightTarget - actualRightSpeed;
+            float desiredSpeed = fabs(rightTarget);
 
-            integralRight += error * dt;
+            float error = desiredSpeed - actualRightSpeed;
 
-            if (integralRight > 1.0)
-                integralRight = 1.0;
+            float candidateIntegral =
+                integralRight + error * dt;
 
-            if (integralRight < -1.0)
-                integralRight = -1.0;
+            if (candidateIntegral > INTEGRAL_LIMIT)
+                candidateIntegral = INTEGRAL_LIMIT;
+
+            if (candidateIntegral < -INTEGRAL_LIMIT)
+                candidateIntegral = -INTEGRAL_LIMIT;
 
             float derivative =
                 (error - previousErrorRight) / dt;
 
-            float output =
+            float rawOutput =
+                KpRight * error +
+                KiRight * candidateIntegral +
+                KdRight * derivative;
+
+            // Ограничиваем PID-коррекцию
+            float correction = rawOutput;
+
+            if (correction > PID_CORRECTION_LIMIT)
+                correction = PID_CORRECTION_LIMIT;
+
+            if (correction < -PID_CORRECTION_LIMIT)
+                correction = -PID_CORRECTION_LIMIT;
+
+            // Anti-windup
+            if (
+                rawOutput == correction ||
+                (rawOutput > PID_CORRECTION_LIMIT && error < 0) ||
+                (rawOutput < -PID_CORRECTION_LIMIT && error > 0))
+            {
+                integralRight = candidateIntegral;
+            }
+
+            // Пересчитываем коррекцию
+            correction =
                 KpRight * error +
                 KiRight * integralRight +
                 KdRight * derivative;
 
-            rightPWM += (int)output;
+            if (correction > PID_CORRECTION_LIMIT)
+                correction = PID_CORRECTION_LIMIT;
+
+            if (correction < -PID_CORRECTION_LIMIT)
+                correction = -PID_CORRECTION_LIMIT;
+
+            // Базовый PWM + коррекция PID
+            rightPWM = (int)(BASE_PWM_RIGHT + correction);
 
             if (rightPWM > MAX_PWM)
                 rightPWM = MAX_PWM;
 
-            if (rightPWM < MIN_PWM_RIGHT)
-                rightPWM = MIN_PWM_RIGHT;
+            if (rightPWM < 0)
+                rightPWM = 0;
 
-            setRightMotor(rightPWM);
+            // Направление движения
+            if (currentRightSpeed > 0)
+                setRightMotor(rightPWM);
+            else
+                setRightMotor(-rightPWM);
 
             previousErrorRight = error;
-        }
-        else if (currentRightSpeed < 0.0)
-        {
-            float desiredSpeed =
-                -rightTarget;
-
-            float error =
-                desiredSpeed - actualRightSpeed;
-
-            integralRight += error * dt;
-
-            if (integralRight > 1.0)
-                integralRight = 1.0;
-
-            if (integralRight < -1.0)
-                integralRight = -1.0;
-
-            float output =
-                KpRight * error +
-                KiRight * integralRight;
-
-            rightPWM += (int)output;
-
-            if (rightPWM > MAX_PWM)
-                rightPWM = MAX_PWM;
-
-            if (rightPWM < MIN_PWM_RIGHT)
-                rightPWM = MIN_PWM_RIGHT;
-
-            setRightMotor(-rightPWM);
         }
         else
         {
@@ -710,6 +756,12 @@ void loop()
 
         Serial.print(" | R PWM: ");
         Serial.println(rightPWM);
+
+        Serial.print(" || L Interval: ");
+        Serial.print(currentLeftInterval);
+        Serial.print(" us | R Interval: ");
+        Serial.print(currentRightInterval);
+        Serial.println(" us");
 
         // =================================================
         // TELEMETRY TO ORANGE PI
