@@ -72,7 +72,7 @@ const float SPEED_STEP = 0.01;
 // =====================================================
 
 float LEFT_SPEED_TRIM = 1.00;
-float RIGHT_SPEED_TRIM = 1.00;
+float RIGHT_SPEED_TRIM = 1.0138;
 
 // =====================================================
 // TARGET SPEED
